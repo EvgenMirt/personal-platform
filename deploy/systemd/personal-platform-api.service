@@ -1,0 +1,39 @@
+[Unit]
+Description=personal-platform API
+Documentation=https://github.com/EvgenMirt/personal-platform
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Альтернатива Docker: статический Go-бинарник из /opt/personal-platform.
+# Установка: cp personal-platform-api.service /etc/systemd/system/
+#            systemctl daemon-reload && systemctl enable --now personal-platform-api
+User=mirt
+Group=mirt
+WorkingDirectory=/opt/personal-platform/current
+EnvironmentFile=-/etc/personal-platform/api.env
+ExecStart=/opt/personal-platform/current/bin/api
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+
+# VDS 2 ГБ: жёсткий потолок памяти для процесса.
+MemoryMax=384M
+
+# Базовая изоляция процесса.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/personal-platform
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target
