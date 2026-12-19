@@ -1,0 +1,81 @@
+name: personal-platform
+
+# ---------------------------------------------------------------------------
+# Стек приложения для VDS с 2 ГБ RAM.
+#
+# Сейчас (Phase 3) на сервере работает только схема из bootstrap.sh:
+# nginx → 127.0.0.1:8080 → контейнер-заглушка `web`.
+#
+# Когда появится Dockerfile бэкенда:
+#   1) cp .env.example .env && отредактировать пароль;
+#   2) docker rm -f web            # освободить 127.0.0.1:8080
+#   3) docker compose --profile app up -d
+#
+# Лимиты памяти подобраны под 2 ГБ: API ≤ 256 МБ, MongoDB ≤ 512 МБ,
+# кэш WiredTiger — 0.25 ГБ вместо дефолтных 50% RAM.
+# ---------------------------------------------------------------------------
+
+services:
+  api:
+    profiles: ["app"]
+    build:
+      context: ../backend
+    image: personal-platform-api:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      APP_ADDR: ":8080"
+      MONGO_URI: "mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/${MONGO_DB:-platform}?authSource=admin"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    mem_limit: 256m
+    memswap_limit: 512m
+    healthcheck:
+      # Если в образе нет wget (distroless/scratch) — замените на свой healthcheck.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  mongo:
+    profiles: ["app"]
+    image: mongo:7
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?задайте MONGO_USER в .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?задайте MONGO_PASSWORD в .env}
+    command:
+      - "--wiredTigerCacheSizeGB"
+      - "0.25"
+      - "--bind_ip_all"
+    volumes:
+      - mongo-data:/data/db
+    # Порт наружу не публикуем: база доступна только внутри compose-сети.
+    mem_limit: 512m
+    memswap_limit: 1024m
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  mongo-data:
